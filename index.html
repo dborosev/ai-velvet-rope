@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>The Velvet Rope: When AI's Best Models Are Too Dangerous for You</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: #0f1117;
+      color: #e4e4e7;
+      --highlight-color: #60a5fa;
+      --highlight-bg: rgba(96,165,250,0.12);
+    }
+
+    .top-bar {
+      background: rgba(0,0,0,0.4);
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .top-bar h1 { color: #e4e4e7; }
+    .top-bar .scene-label { color: rgba(255,255,255,0.4); }
+
+    .narration-bar {
+      background: rgba(0,0,0,0.2);
+    }
+
+    .controls {
+      background: rgba(0,0,0,0.4);
+      border-top: 1px solid rgba(255,255,255,0.06);
+    }
+    .controls button {
+      background: rgba(96,165,250,0.12);
+      border: 1px solid rgba(96,165,250,0.25);
+      color: #60a5fa;
+    }
+    .controls button:hover {
+      background: rgba(96,165,250,0.2);
+      border-color: rgba(96,165,250,0.4);
+    }
+
+    .dot { background: rgba(255,255,255,0.15); }
+    .dot.active {
+      background: #60a5fa;
+      box-shadow: 0 0 8px rgba(96,165,250,0.4);
+    }
+
+    /* -- Teleprompter Bar ------ */
+    .teleprompter {
+      padding: 18px 40px;
+      font-family: 'Inter', -apple-system, sans-serif;
+      font-size: 28px;
+      line-height: 1.4;
+      text-align: center;
+      flex-shrink: 0;
+      height: 170px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-bottom: 1px solid rgba(128,128,128,0.15);
+    }
+    .teleprompter-text {
+      max-width: 700px;
+      transition: opacity 0.25s ease;
+    }
+    .teleprompter-text.fading { opacity: 0; }
+
+    .canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .scene-container {
+      position: relative;
+      width: 900px;
+      height: 550px;
+      transform-origin: center center;
+    }
+
+    svg {
+      display: block;
+      width: 900px;
+      height: 550px;
+    }
+
+    /* -- SVG Element Animations -- */
+    .pro-el {
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1),
+                  transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .pro-el.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .pro-el.instant {
+      transition: none;
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* -- Controls -- */
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 14px;
+      flex-shrink: 0;
+    }
+    .controls button {
+      padding: 12px 32px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: 'Inter', -apple-system, sans-serif;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .controls button:active {
+      transform: scale(0.96);
+    }
+    .controls button:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+    .progress-dots {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      transition: all 0.3s;
+    }
+    .dot.active {
+      transform: scale(1.3);
+    }
+    .dot.visited {
+      opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+
+<div class="teleprompter" id="teleprompter">
+  <div class="teleprompter-text" id="teleprompterText"></div>
+</div>
+
+<div class="canvas-wrap" id="canvasWrap">
+  <div class="scene-container" id="sceneContainer">
+    <svg id="svg" viewBox="0 0 900 550" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="shadow-sm" x="-10%" y="-10%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.15"/>
+        </filter>
+        <filter id="shadow-md" x="-10%" y="-10%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="4" stdDeviation="6" flood-opacity="0.2"/>
+        </filter>
+        <filter id="shadow-lg" x="-15%" y="-15%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="6" stdDeviation="10" flood-opacity="0.25"/>
+        </filter>
+        <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="4" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+    </svg>
+  </div>
+</div>
+
+<div class="controls">
+  <button id="prevBtn" disabled>&larr; Prev</button>
+  <div class="progress-dots" id="dots"></div>
+  <button id="nextBtn">Next &rarr;</button>
+</div>
+
+<script>
+// -- Responsive Scaling ---------------------------------
+var DESIGN_W = 900;
+var DESIGN_H = 550;
+var sceneContainer = document.getElementById('sceneContainer');
+var canvasWrap = document.getElementById('canvasWrap');
+
+function fitToScreen() {
+  var wrapW = canvasWrap.clientWidth;
+  var wrapH = canvasWrap.clientHeight;
+  var scale = Math.min(wrapW / DESIGN_W, wrapH / DESIGN_H, 1.2);
+  sceneContainer.style.transform = 'scale(' + scale + ')';
+}
+window.addEventListener('resize', fitToScreen);
+fitToScreen();
+
+// -- SVG Setup ------------------------------------------
+var svgEl = document.getElementById('svg');
+var svg = d3.select('#svg');
+var teleprompterText = document.getElementById('teleprompterText');
+var prevBtn = document.getElementById('prevBtn');
+var nextBtn = document.getElementById('nextBtn');
+var dotsEl = document.getElementById('dots');
+
+var W = 900;
+var H = 550;
+var currentScene = 0;
+var currentStep = 0;
+var totalScenes = 8;
+var isTransitioning = false;
+
+for (var i = 0; i < totalScenes; i++) {
+  var d = document.createElement('div');
+  d.className = 'dot' + (i === 0 ? ' active' : '');
+  dotsEl.appendChild(d);
+}
+
+// -- Utilities ------------------------------------------
+function clearSVG() {
+  svg.selectAll('g.scene-layer').remove();
+}
+
+function layer() {
+  var g = svg.append('g').attr('class', 'scene-layer');
+  return g;
+}
+
+function addGroup(className) {
+  var g = svg.append('g')
+    .attr('class', 'scene-layer pro-el' + (className ? ' ' + className : ''));
+  return g;
+}
+
+function reveal(el, delay) {
+  delay = delay || 0;
+  setTimeout(function() {
+    if (el.classed) {
+      el.classed('visible', true);
+    } else {
+      el.classList.add('visible');
+    }
+  }, delay);
+}
+
+function showNow(el) {
+  if (el.classed) {
+    el.classed('instant', true).classed('visible', true);
+  } else {
+    el.classList.add('instant');
+    el.classList.add('visible');
+  }
+}
+
+function show(el, animate, delay) {
+  if (animate) {
+    reveal(el, delay || 0);
+  } else {
+    showNow(el);
+  }
+}
+
+// -- Drawing Helpers ------------------------------------
+function drawRect(parent, x, y, w, h, opts) {
+  opts = opts || {};
+  var rect = parent.append('rect')
+    .attr('x', x).attr('y', y).attr('width', w).attr('height', h)
+    .attr('rx', opts.rx || 8).attr('ry', opts.ry || 8)
+    .attr('fill', opts.fill || 'none')
+    .attr('stroke', opts.stroke || 'none')
+    .attr('stroke-width', opts.strokeWidth || 0);
+  if (opts.filter) rect.attr('filter', 'url(#' + opts.filter + ')');
+  if (opts.opacity !== undefined) rect.attr('opacity', opts.opacity);
+  return rect;
+}
+
+function drawCircle(parent, cx, cy, r, opts) {
+  opts = opts || {};
+  var circle = parent.append('circle')
+    .attr('cx', cx).attr('cy', cy).attr('r', r)
+    .attr('fill', opts.fill || 'none')
+    .attr('stroke', opts.stroke || 'none')
+    .attr('stroke-width', opts.strokeWidth || 0);
+  if (opts.filter) circle.attr('filter', 'url(#' + opts.filter + ')');
+  if (opts.opacity !== undefined) circle.attr('opacity', opts.opacity);
+  return circle;
+}
+
+function drawLine(parent, x1, y1, x2, y2, opts) {
+  opts = opts || {};
+  return parent.append('line')
+    .attr('x1', x1).attr('y1', y1).attr('x2', x2).attr('y2', y2)
+    .attr('stroke', opts.stroke || MUTED)
+    .attr('stroke-width', opts.strokeWidth || 1.5)
+    .attr('stroke-linecap', 'round');
+}
+
+function drawPath(parent, d, opts) {
+  opts = opts || {};
+  var path = parent.append('path')
+    .attr('d', d)
+    .attr('fill', opts.fill || 'none')
+    .attr('stroke', opts.stroke || 'none')
+    .attr('stroke-width', opts.strokeWidth || 1.5)
+    .attr('stroke-linecap', 'round')
+    .attr('stroke-linejoin', 'round');
+  if (opts.filter) path.attr('filter', 'url(#' + opts.filter + ')');
+  return path;
+}
+
+function drawText(parent, x, y, text, opts) {
+  opts = opts || {};
+  var t = parent.append('text')
+    .attr('x', x).attr('y', y)
+    .attr('fill', opts.fill || '#fff')
+    .attr('font-size', opts.fontSize || 16)
+    .attr('font-weight', opts.fontWeight || 400)
+    .attr('font-family', opts.fontFamily || "'Inter', sans-serif")
+    .attr('text-anchor', opts.anchor || 'start')
+    .attr('dominant-baseline', opts.baseline || 'middle')
+    .text(text);
+  if (opts.letterSpacing) t.attr('letter-spacing', opts.letterSpacing);
+  return t;
+}
+
+function drawArrow(parent, x1, y1, x2, y2, opts) {
+  opts = opts || {};
+  var color = opts.stroke || MUTED;
+  var sw = opts.strokeWidth || 1.5;
+  parent.append('line')
+    .attr('x1', x1).attr('y1', y1).attr('x2', x2).attr('y2', y2)
+    .attr('stroke', color).attr('stroke-width', sw).attr('stroke-linecap', 'round');
+  var angle = Math.atan2(y2 - y1, x2 - x1);
+  var headLen = opts.headLen || 10;
+  var p1x = x2 - headLen * Math.cos(angle - 0.4);
+  var p1y = y2 - headLen * Math.sin(angle - 0.4);
+  var p2x = x2 - headLen * Math.cos(angle + 0.4);
+  var p2y = y2 - headLen * Math.sin(angle + 0.4);
+  parent.append('path')
+    .attr('d', 'M ' + p1x + ' ' + p1y + ' L ' + x2 + ' ' + y2 + ' L ' + p2x + ' ' + p2y)
+    .attr('fill', 'none').attr('stroke', color).attr('stroke-width', sw)
+    .attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round');
+}
+
+function drawCard(parent, x, y, w, h, opts) {
+  opts = opts || {};
+  var g = parent.append('g');
+  drawRect(g, x, y, w, h, {
+    rx: opts.rx || 12, fill: opts.fill || BG_CARD,
+    stroke: opts.stroke || BORDER, strokeWidth: opts.strokeWidth || 1,
+    filter: opts.filter || 'shadow-sm'
+  });
+  if (opts.headerColor) {
+    g.append('rect').attr('x', x).attr('y', y).attr('width', w)
+      .attr('height', opts.headerHeight || 6).attr('rx', opts.rx || 12).attr('fill', opts.headerColor);
+    g.append('rect').attr('x', x).attr('y', y + (opts.headerHeight || 6) / 2)
+      .attr('width', w).attr('height', (opts.headerHeight || 6) / 2).attr('fill', opts.headerColor);
+  }
+  return g;
+}
+
+function drawGridDots(parent, opts) {
+  opts = opts || {};
+  var spacing = opts.spacing || 40;
+  var radius = opts.radius || 1;
+  var color = opts.color || GRID;
+  var g = parent.append('g').attr('class', 'scene-layer');
+  for (var x = spacing; x < W; x += spacing) {
+    for (var y = spacing; y < H; y += spacing) {
+      g.append('circle').attr('cx', x).attr('cy', y).attr('r', radius).attr('fill', color);
+    }
+  }
+  return g;
+}
+
+function drawBadge(parent, x, y, text, opts) {
+  opts = opts || {};
+  var g = parent.append('g');
+  var padding = opts.padding || 12;
+  var fontSize = opts.fontSize || 13;
+  var color = opts.color || PRIMARY;
+  var bgOpacity = opts.bgOpacity || 0.15;
+  var charWidth = fontSize * 0.58;
+  var textWidth = text.length * charWidth;
+  var pillW = textWidth + padding * 2;
+  var pillH = fontSize + padding;
+  g.append('rect').attr('x', x - pillW / 2).attr('y', y - pillH / 2)
+    .attr('width', pillW).attr('height', pillH).attr('rx', pillH / 2)
+    .attr('fill', color).attr('opacity', bgOpacity);
+  g.append('text').attr('x', x).attr('y', y).attr('text-anchor', 'middle')
+    .attr('dominant-baseline', 'central').attr('fill', color)
+    .attr('font-size', fontSize).attr('font-weight', 600).text(text);
+  return g;
+}
+
+var _gradientId = 0;
+function addGradient(color1, color2, direction) {
+  direction = direction || 'vertical';
+  var id = 'grad-' + (++_gradientId);
+  var grad = svg.select('defs').append('linearGradient')
+    .attr('id', id)
+    .attr('x1', '0%').attr('y1', '0%')
+    .attr('x2', direction === 'horizontal' ? '100%' : '0%')
+    .attr('y2', direction === 'horizontal' ? '0%' : '100%');
+  grad.append('stop').attr('offset', '0%').attr('stop-color', color1);
+  grad.append('stop').attr('offset', '100%').attr('stop-color', color2);
+  return 'url(#' + id + ')';
+}
+
+// -- Theme Colors ---------------------------------------
+var PRIMARY = '#60a5fa';
+var SECONDARY = '#f59e0b';
+var SUCCESS = '#34d399';
+var ACCENT1 = '#a78bfa';
+var ACCENT2 = '#fb7185';
+var MUTED = 'rgba(255,255,255,0.2)';
+var GRID = 'rgba(255,255,255,0.04)';
+var BG_CARD = 'rgba(255,255,255,0.04)';
+var BORDER = 'rgba(255,255,255,0.08)';
+var TEXT_PRIMARY = '#e4e4e7';
+var TEXT_SECONDARY = 'rgba(255,255,255,0.5)';
+var TEXT_ON_FILL = '#ffffff';
+var BG_SURFACE = '#1a1b23';
+
+function drawOpts(color) {
+  return { fill: color, stroke: 'none', strokeWidth: 0, filter: 'shadow-sm' };
+}
+
+// =====================================================
+// SCENE 1: TITLE
+// =====================================================
+function scene1_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  // Lock icon
+  var g = addGroup();
+  var grad = addGradient(ACCENT2, ACCENT1);
+  // Lock body
+  drawRect(g, 400, 170, 100, 75, { rx: 12, fill: grad, filter: 'shadow-lg' });
+  // Lock shackle
+  drawPath(g, 'M 425 170 L 425 145 Q 425 115 450 115 Q 475 115 475 145 L 475 170', {
+    stroke: TEXT_ON_FILL, strokeWidth: 6
+  });
+  // Keyhole
+  drawCircle(g, 450, 200, 10, { fill: 'rgba(0,0,0,0.3)' });
+  drawRect(g, 446, 205, 8, 16, { rx: 2, fill: 'rgba(0,0,0,0.3)' });
+  show(g, animate, 0);
+}
+
+function scene1_step1(animate) {
+  // Decorative rings around lock
+  var g = addGroup();
+  drawCircle(g, 450, 190, 80, { stroke: ACCENT2, strokeWidth: 1, opacity: 0.15 });
+  drawCircle(g, 450, 190, 110, { stroke: ACCENT1, strokeWidth: 0.5, opacity: 0.1 });
+  show(g, animate, 100);
+}
+
+function scene1_step2(animate) {
+  var g = addGroup();
+  drawText(g, 450, 330, 'The Velvet Rope', {
+    fill: TEXT_PRIMARY, fontSize: 38, fontWeight: 700, anchor: 'middle'
+  });
+  show(g, animate, 100);
+}
+
+function scene1_step3(animate) {
+  var g = addGroup();
+  drawText(g, 450, 375, "When AI's Best Models Are Too Dangerous for You", {
+    fill: TEXT_SECONDARY, fontSize: 18, fontWeight: 400, anchor: 'middle'
+  });
+  show(g, animate, 100);
+}
+
+function scene1_step4(animate) {
+  var g = addGroup();
+  drawBadge(g, 450, 425, 'April 2026', { color: PRIMARY, fontSize: 14, bgOpacity: 0.12 });
+  show(g, animate, 200);
+}
+
+// =====================================================
+// SCENE 2: TIMELINE - "Too Dangerous" Through the Years
+// =====================================================
+function scene2_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 30, 30, 'The "Too Dangerous" Timeline', {
+    fill: TEXT_PRIMARY, fontSize: 20, fontWeight: 700
+  });
+  // Timeline line
+  drawLine(g, 80, 290, 820, 290, { stroke: MUTED, strokeWidth: 2 });
+  show(g, animate, 0);
+}
+
+function scene2_step1(animate) {
+  // 2019: GPT-2
+  var g = addGroup();
+  drawCircle(g, 170, 290, 8, { fill: PRIMARY, filter: 'shadow-sm' });
+  drawCircle(g, 170, 290, 3, { fill: TEXT_ON_FILL });
+  drawLine(g, 170, 282, 170, 200, { stroke: MUTED, strokeWidth: 1 });
+  drawCard(g, 100, 135, 140, 60, { fill: BG_CARD, stroke: BORDER, headerColor: PRIMARY });
+  drawText(g, 170, 165, '2019', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 700, anchor: 'middle' });
+  drawText(g, 170, 183, 'GPT-2', { fill: TEXT_SECONDARY, fontSize: 12, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene2_step2(animate) {
+  // Narration only
+}
+
+function scene2_step3(animate) {
+  // 2023: Open-source era
+  var g = addGroup();
+  drawCircle(g, 380, 290, 8, { fill: SUCCESS, filter: 'shadow-sm' });
+  drawCircle(g, 380, 290, 3, { fill: TEXT_ON_FILL });
+  drawLine(g, 380, 298, 380, 370, { stroke: MUTED, strokeWidth: 1 });
+  drawCard(g, 310, 380, 140, 60, { fill: BG_CARD, stroke: BORDER, headerColor: SUCCESS });
+  drawText(g, 380, 410, '2023', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 700, anchor: 'middle' });
+  drawText(g, 380, 428, 'Open Source Boom', { fill: TEXT_SECONDARY, fontSize: 12, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene2_step4(animate) {
+  // Narration only
+}
+
+function scene2_step5(animate) {
+  // 2025: Frontier models close
+  var g = addGroup();
+  drawCircle(g, 560, 290, 8, { fill: SECONDARY, filter: 'shadow-sm' });
+  drawCircle(g, 560, 290, 3, { fill: TEXT_ON_FILL });
+  drawLine(g, 560, 282, 560, 200, { stroke: MUTED, strokeWidth: 1 });
+  drawCard(g, 490, 135, 140, 60, { fill: BG_CARD, stroke: BORDER, headerColor: SECONDARY });
+  drawText(g, 560, 165, '2025', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 700, anchor: 'middle' });
+  drawText(g, 560, 183, 'Models Close Up', { fill: TEXT_SECONDARY, fontSize: 12, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene2_step6(animate) {
+  // Narration only
+}
+
+function scene2_step7(animate) {
+  // 2026: Mythos
+  var g = addGroup();
+  drawCircle(g, 730, 290, 12, { fill: ACCENT2, filter: 'glow' });
+  drawCircle(g, 730, 290, 4, { fill: TEXT_ON_FILL });
+  drawLine(g, 730, 302, 730, 370, { stroke: MUTED, strokeWidth: 1 });
+  drawCard(g, 655, 380, 150, 60, { fill: BG_CARD, stroke: BORDER, headerColor: ACCENT2 });
+  drawText(g, 730, 410, 'April 2026', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 700, anchor: 'middle' });
+  drawText(g, 730, 428, 'Claude Mythos', { fill: ACCENT2, fontSize: 13, fontWeight: 600, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene2_step8(animate) {
+  // Narration only
+}
+
+function scene2_step9(animate) {
+  // Trend arrow
+  var g = addGroup();
+  drawPath(g, 'M 140 490 Q 450 460 780 510', { stroke: ACCENT2, strokeWidth: 2 });
+  drawText(g, 450, 510, 'Capability grows... access narrows', {
+    fill: ACCENT2, fontSize: 14, fontWeight: 500, anchor: 'middle'
+  });
+  show(g, animate, 200);
+}
+
+// =====================================================
+// SCENE 3: WHAT MYTHOS CAN DO
+// =====================================================
+function scene3_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 30, 30, 'What Mythos Can Actually Do', {
+    fill: TEXT_PRIMARY, fontSize: 20, fontWeight: 700
+  });
+  // Central Mythos icon
+  var grad = addGradient(ACCENT2, ACCENT1);
+  drawRect(g, 350, 195, 200, 110, { rx: 16, fill: grad, filter: 'shadow-lg' });
+  drawText(g, 450, 240, 'Claude', { fill: TEXT_ON_FILL, fontSize: 22, fontWeight: 700, anchor: 'middle' });
+  drawText(g, 450, 268, 'Mythos', { fill: TEXT_ON_FILL, fontSize: 16, fontWeight: 400, anchor: 'middle' });
+  show(g, animate, 0);
+}
+
+function scene3_step1(animate) {
+  // Linux kernel vulns
+  var g = addGroup();
+  drawLine(g, 350, 250, 180, 140, { stroke: MUTED, strokeWidth: 1.5 });
+  drawCard(g, 60, 90, 200, 70, { fill: BG_CARD, stroke: BORDER, headerColor: ACCENT2 });
+  drawText(g, 160, 125, 'Linux Kernel', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 160, 145, 'Full system takeover', { fill: ACCENT2, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene3_step2(animate) {
+  // Narration only
+}
+
+function scene3_step3(animate) {
+  // Browser exploits
+  var g = addGroup();
+  drawLine(g, 550, 250, 720, 140, { stroke: MUTED, strokeWidth: 1.5 });
+  drawCard(g, 640, 90, 200, 70, { fill: BG_CARD, stroke: BORDER, headerColor: PRIMARY });
+  drawText(g, 740, 125, 'Browser Exploits', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 740, 145, '4-vuln escape chain', { fill: PRIMARY, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene3_step4(animate) {
+  // Narration only
+}
+
+function scene3_step5(animate) {
+  // OpenBSD 27-year bug
+  var g = addGroup();
+  drawLine(g, 350, 280, 160, 400, { stroke: MUTED, strokeWidth: 1.5 });
+  drawCard(g, 60, 370, 200, 70, { fill: BG_CARD, stroke: BORDER, headerColor: SECONDARY });
+  drawText(g, 160, 405, 'OpenBSD', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 160, 425, '27-year-old zero-day', { fill: SECONDARY, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene3_step6(animate) {
+  // Narration only
+}
+
+function scene3_step7(animate) {
+  // FreeBSD RCE
+  var g = addGroup();
+  drawLine(g, 550, 280, 720, 400, { stroke: MUTED, strokeWidth: 1.5 });
+  drawCard(g, 640, 370, 200, 70, { fill: BG_CARD, stroke: BORDER, headerColor: ACCENT1 });
+  drawText(g, 740, 405, 'FreeBSD NFS', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 740, 425, 'Remote root access', { fill: ACCENT1, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene3_step8(animate) {
+  // Narration only
+}
+
+function scene3_step9(animate) {
+  // "Thousands of zero-days" badge
+  var g = addGroup();
+  drawBadge(g, 450, 490, 'Thousands of zero-days discovered', { color: ACCENT2, fontSize: 15, bgOpacity: 0.2 });
+  show(g, animate, 200);
+}
+
+function scene3_step10(animate) {
+  // Narration only
+}
+
+// =====================================================
+// SCENE 4: PROJECT GLASSWING - WHO GETS ACCESS
+// =====================================================
+function scene4_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 30, 30, 'Project Glasswing', {
+    fill: TEXT_PRIMARY, fontSize: 20, fontWeight: 700
+  });
+  drawText(g, 30, 55, 'The chosen few who get access', {
+    fill: TEXT_SECONDARY, fontSize: 14
+  });
+  // Central shield
+  var grad = addGradient(PRIMARY, ACCENT1);
+  drawPath(g, 'M 450 130 L 510 155 L 510 220 Q 510 260 450 290 Q 390 260 390 220 L 390 155 Z', {
+    fill: grad, filter: 'shadow-md'
+  });
+  drawText(g, 450, 210, 'Mythos', { fill: TEXT_ON_FILL, fontSize: 16, fontWeight: 700, anchor: 'middle' });
+  show(g, animate, 0);
+}
+
+function scene4_step1(animate) {
+  // Left column: tech giants
+  var g = addGroup();
+  var names = ['Apple', 'Google', 'Microsoft', 'AWS', 'NVIDIA'];
+  for (var i = 0; i < names.length; i++) {
+    drawCard(g, 60, 130 + i * 55, 130, 40, { fill: BG_CARD, stroke: BORDER, headerColor: PRIMARY });
+    drawText(g, 125, 155 + i * 55, names[i], { fill: TEXT_PRIMARY, fontSize: 13, fontWeight: 500, anchor: 'middle' });
+    drawLine(g, 190, 150 + i * 55, 390, 210, { stroke: MUTED, strokeWidth: 0.8 });
+  }
+  show(g, animate, 100);
+}
+
+function scene4_step2(animate) {
+  // Narration only
+}
+
+function scene4_step3(animate) {
+  // Right column: security firms
+  var g = addGroup();
+  var names = ['CrowdStrike', 'Palo Alto', 'Cisco', 'Broadcom'];
+  for (var i = 0; i < names.length; i++) {
+    drawCard(g, 700, 140 + i * 55, 140, 40, { fill: BG_CARD, stroke: BORDER, headerColor: SUCCESS });
+    drawText(g, 770, 165 + i * 55, names[i], { fill: TEXT_PRIMARY, fontSize: 13, fontWeight: 500, anchor: 'middle' });
+    drawLine(g, 700, 160 + i * 55, 510, 210, { stroke: MUTED, strokeWidth: 0.8 });
+  }
+  show(g, animate, 100);
+}
+
+function scene4_step4(animate) {
+  // Narration only
+}
+
+function scene4_step5(animate) {
+  // Bottom: other partners
+  var g = addGroup();
+  var names = ['JPMorganChase', 'Linux Foundation', 'Anthropic'];
+  for (var i = 0; i < names.length; i++) {
+    drawCard(g, 200 + i * 190, 380, 155, 40, { fill: BG_CARD, stroke: BORDER, headerColor: SECONDARY });
+    drawText(g, 277 + i * 190, 405, names[i], { fill: TEXT_PRIMARY, fontSize: 13, fontWeight: 500, anchor: 'middle' });
+    drawLine(g, 277 + i * 190, 380, 450, 290, { stroke: MUTED, strokeWidth: 0.8 });
+  }
+  show(g, animate, 100);
+}
+
+function scene4_step6(animate) {
+  // $100M badge
+  var g = addGroup();
+  drawBadge(g, 450, 470, '$100M in credits + $4M for open-source security', { color: SECONDARY, fontSize: 14, bgOpacity: 0.18 });
+  show(g, animate, 200);
+}
+
+function scene4_step7(animate) {
+  // Narration only
+}
+
+function scene4_step8(animate) {
+  // "The rest of us" text
+  var g = addGroup();
+  drawRect(g, 250, 500, 400, 35, { rx: 8, fill: ACCENT2, opacity: 0.1 });
+  drawText(g, 450, 520, 'Everyone else? Locked out.', {
+    fill: ACCENT2, fontSize: 15, fontWeight: 600, anchor: 'middle'
+  });
+  show(g, animate, 150);
+}
+
+// =====================================================
+// SCENE 5: COMPARISON - ELITE vs PUBLIC
+// =====================================================
+function scene5_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 30, 30, 'Two Tiers of AI', {
+    fill: TEXT_PRIMARY, fontSize: 20, fontWeight: 700
+  });
+  // Two empty cards
+  drawCard(g, 60, 70, 370, 430, { fill: BG_CARD, stroke: BORDER, headerColor: PRIMARY });
+  drawCard(g, 470, 70, 370, 430, { fill: BG_CARD, stroke: BORDER, headerColor: MUTED });
+  drawText(g, 245, 100, 'The Inner Circle', { fill: PRIMARY, fontSize: 20, fontWeight: 700, anchor: 'middle' });
+  drawText(g, 655, 100, 'The Public', { fill: TEXT_SECONDARY, fontSize: 20, fontWeight: 700, anchor: 'middle' });
+  show(g, animate, 0);
+}
+
+function scene5_step1(animate) {
+  var g = addGroup();
+  // Inner circle items
+  drawRect(g, 85, 130, 320, 45, { rx: 8, fill: PRIMARY, opacity: 0.08 });
+  drawText(g, 100, 157, 'Zero-day discovery engine', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 500 });
+  show(g, animate, 100);
+}
+
+function scene5_step2(animate) {
+  var g = addGroup();
+  drawRect(g, 85, 185, 320, 45, { rx: 8, fill: PRIMARY, opacity: 0.08 });
+  drawText(g, 100, 212, 'Autonomous exploit development', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 500 });
+  show(g, animate, 100);
+}
+
+function scene5_step3(animate) {
+  var g = addGroup();
+  drawRect(g, 85, 240, 320, 45, { rx: 8, fill: PRIMARY, opacity: 0.08 });
+  drawText(g, 100, 267, 'Critical infrastructure defense', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 500 });
+  show(g, animate, 100);
+}
+
+function scene5_step4(animate) {
+  var g = addGroup();
+  drawRect(g, 85, 295, 320, 45, { rx: 8, fill: PRIMARY, opacity: 0.08 });
+  drawText(g, 100, 322, 'Proactive vulnerability patching', { fill: TEXT_PRIMARY, fontSize: 14, fontWeight: 500 });
+  show(g, animate, 100);
+}
+
+function scene5_step5(animate) {
+  // Narration only - transition
+}
+
+function scene5_step6(animate) {
+  // Public side items
+  var g = addGroup();
+  drawRect(g, 495, 130, 320, 45, { rx: 8, fill: MUTED, opacity: 0.15 });
+  drawText(g, 510, 157, 'General chatbots', { fill: TEXT_SECONDARY, fontSize: 14, fontWeight: 500 });
+  drawRect(g, 495, 185, 320, 45, { rx: 8, fill: MUTED, opacity: 0.15 });
+  drawText(g, 510, 212, 'Basic code assistance', { fill: TEXT_SECONDARY, fontSize: 14, fontWeight: 500 });
+  drawRect(g, 495, 240, 320, 45, { rx: 8, fill: MUTED, opacity: 0.15 });
+  drawText(g, 510, 267, 'Content generation', { fill: TEXT_SECONDARY, fontSize: 14, fontWeight: 500 });
+  drawRect(g, 495, 295, 320, 45, { rx: 8, fill: MUTED, opacity: 0.15 });
+  drawText(g, 510, 322, 'Simple Q&A', { fill: TEXT_SECONDARY, fontSize: 14, fontWeight: 500 });
+  show(g, animate, 100);
+}
+
+function scene5_step7(animate) {
+  // Narration only
+}
+
+function scene5_step8(animate) {
+  // Divider and verdict
+  var g = addGroup();
+  drawLine(g, 450, 360, 450, 470, { stroke: ACCENT2, strokeWidth: 2 });
+  drawText(g, 245, 420, 'Offense & Defense', { fill: PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 655, 420, 'Convenience', { fill: TEXT_SECONDARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  show(g, animate, 150);
+}
+
+function scene5_step9(animate) {
+  // Narration only
+}
+
+function scene5_step10(animate) {
+  var g = addGroup();
+  drawRect(g, 160, 460, 580, 35, { rx: 8, fill: ACCENT2, opacity: 0.1 });
+  drawText(g, 450, 480, 'Same company. Same technology. Radically different access.', {
+    fill: ACCENT2, fontSize: 14, fontWeight: 600, anchor: 'middle'
+  });
+  show(g, animate, 200);
+}
+
+// =====================================================
+// SCENE 6: THE FEEDBACK LOOP
+// =====================================================
+function scene6_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 30, 30, 'The Power Feedback Loop', {
+    fill: TEXT_PRIMARY, fontSize: 20, fontWeight: 700
+  });
+  show(g, animate, 0);
+}
+
+function scene6_step1(animate) {
+  // Step 1: Powerful org
+  var g = addGroup();
+  drawCard(g, 60, 160, 180, 80, { fill: BG_CARD, stroke: BORDER, headerColor: PRIMARY, filter: 'shadow-md' });
+  drawText(g, 150, 200, 'Powerful Org', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 150, 220, 'gets Mythos access', { fill: TEXT_SECONDARY, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene6_step2(animate) {
+  // Arrow + Step 2: Finds vulnerabilities
+  var g = addGroup();
+  drawArrow(g, 240, 200, 310, 200, { stroke: MUTED, strokeWidth: 2 });
+  drawCard(g, 310, 160, 180, 80, { fill: BG_CARD, stroke: BORDER, headerColor: SUCCESS, filter: 'shadow-md' });
+  drawText(g, 400, 200, 'Finds Zero-Days', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 400, 220, 'patches its own systems', { fill: TEXT_SECONDARY, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene6_step3(animate) {
+  // Narration only
+}
+
+function scene6_step4(animate) {
+  // Arrow + Step 3: Gets more secure
+  var g = addGroup();
+  drawArrow(g, 490, 200, 560, 200, { stroke: MUTED, strokeWidth: 2 });
+  drawCard(g, 560, 160, 180, 80, { fill: BG_CARD, stroke: BORDER, headerColor: ACCENT1, filter: 'shadow-md' });
+  drawText(g, 650, 200, 'Becomes Safer', { fill: TEXT_PRIMARY, fontSize: 15, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 650, 220, 'competitive advantage', { fill: TEXT_SECONDARY, fontSize: 11, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene6_step5(animate) {
+  // Narration only
+}
+
+function scene6_step6(animate) {
+  // Loop back arrow
+  var g = addGroup();
+  drawPath(g, 'M 740 200 Q 800 200 800 310 Q 800 380 450 380 Q 100 380 60 310 Q 40 270 60 200', {
+    stroke: ACCENT2, strokeWidth: 2
+  });
+  // Arrowhead at 60,200
+  drawPath(g, 'M 50 208 L 60 195 L 70 208', { stroke: ACCENT2, strokeWidth: 2 });
+  drawText(g, 450, 360, 'Gets even more powerful... gets more access', {
+    fill: ACCENT2, fontSize: 13, fontWeight: 500, anchor: 'middle'
+  });
+  show(g, animate, 200);
+}
+
+function scene6_step7(animate) {
+  // Narration only
+}
+
+function scene6_step8(animate) {
+  // Meanwhile, the public...
+  var g = addGroup();
+  drawRect(g, 200, 420, 500, 60, { rx: 12, fill: BG_CARD, stroke: BORDER });
+  drawText(g, 450, 445, 'Meanwhile, everyone else uses last year\'s model', {
+    fill: TEXT_SECONDARY, fontSize: 14, fontWeight: 500, anchor: 'middle'
+  });
+  drawText(g, 450, 465, 'and stays exactly as vulnerable as before.', {
+    fill: ACCENT2, fontSize: 13, fontWeight: 500, anchor: 'middle'
+  });
+  show(g, animate, 200);
+}
+
+function scene6_step9(animate) {
+  // Narration only
+}
+
+// =====================================================
+// SCENE 7: THE CAPABILITY GAP
+// =====================================================
+function scene7_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 30, 30, 'The Growing Capability Gap', {
+    fill: TEXT_PRIMARY, fontSize: 20, fontWeight: 700
+  });
+  // Axes
+  var chartX = 130, chartY = 80, chartW = 680, chartH = 380;
+  drawLine(g, chartX, chartY, chartX, chartY + chartH, { stroke: MUTED, strokeWidth: 1.5 });
+  drawLine(g, chartX, chartY + chartH, chartX + chartW, chartY + chartH, { stroke: MUTED, strokeWidth: 1.5 });
+  // Y axis label
+  drawText(g, 50, chartY + chartH / 2, 'AI Capability', {
+    fill: TEXT_SECONDARY, fontSize: 13, fontWeight: 500, anchor: 'middle'
+  });
+  // X axis labels
+  var years = ['2019', '2021', '2023', '2025', '2026', '2027?'];
+  for (var i = 0; i < years.length; i++) {
+    var xPos = chartX + (i / (years.length - 1)) * chartW;
+    drawText(g, xPos, chartY + chartH + 25, years[i], {
+      fill: TEXT_SECONDARY, fontSize: 12, anchor: 'middle'
+    });
+  }
+  show(g, animate, 0);
+}
+
+function scene7_step1(animate) {
+  // Public access line
+  var g = addGroup();
+  var chartX = 130, chartY = 80, chartW = 680, chartH = 380;
+  var pubPoints = [
+    [0, 0.95], [0.2, 0.85], [0.4, 0.65], [0.6, 0.5], [0.8, 0.42], [1, 0.38]
+  ];
+  var pubPath = 'M';
+  for (var i = 0; i < pubPoints.length; i++) {
+    var px = chartX + pubPoints[i][0] * chartW;
+    var py = chartY + pubPoints[i][1] * chartH;
+    pubPath += (i === 0 ? '' : ' L') + ' ' + px + ' ' + py;
+  }
+  drawPath(g, pubPath, { stroke: TEXT_SECONDARY, strokeWidth: 3 });
+  drawText(g, chartX + chartW + 10, chartY + 0.38 * chartH, 'Public', {
+    fill: TEXT_SECONDARY, fontSize: 13, fontWeight: 600
+  });
+  show(g, animate, 100);
+}
+
+function scene7_step2(animate) {
+  // Narration only
+}
+
+function scene7_step3(animate) {
+  // Elite access line
+  var g = addGroup();
+  var chartX = 130, chartY = 80, chartW = 680, chartH = 380;
+  var elitePoints = [
+    [0, 0.92], [0.2, 0.75], [0.4, 0.5], [0.6, 0.25], [0.8, 0.12], [1, 0.05]
+  ];
+  var elitePath = 'M';
+  for (var i = 0; i < elitePoints.length; i++) {
+    var px = chartX + elitePoints[i][0] * chartW;
+    var py = chartY + elitePoints[i][1] * chartH;
+    elitePath += (i === 0 ? '' : ' L') + ' ' + px + ' ' + py;
+  }
+  drawPath(g, elitePath, { stroke: PRIMARY, strokeWidth: 3 });
+  drawText(g, chartX + chartW + 10, chartY + 0.05 * chartH, 'Elite', {
+    fill: PRIMARY, fontSize: 13, fontWeight: 600
+  });
+  show(g, animate, 100);
+}
+
+function scene7_step4(animate) {
+  // Narration only
+}
+
+function scene7_step5(animate) {
+  // Gap annotation
+  var g = addGroup();
+  var chartX = 130, chartY = 80, chartW = 680, chartH = 380;
+  var gapX = chartX + 0.8 * chartW;
+  var topY = chartY + 0.12 * chartH;
+  var botY = chartY + 0.42 * chartH;
+  // Vertical bracket
+  drawLine(g, gapX, topY, gapX, botY, { stroke: ACCENT2, strokeWidth: 2 });
+  drawLine(g, gapX - 8, topY, gapX + 8, topY, { stroke: ACCENT2, strokeWidth: 2 });
+  drawLine(g, gapX - 8, botY, gapX + 8, botY, { stroke: ACCENT2, strokeWidth: 2 });
+  drawBadge(g, gapX + 60, (topY + botY) / 2, 'THE GAP', { color: ACCENT2, fontSize: 14, bgOpacity: 0.2 });
+  show(g, animate, 150);
+}
+
+function scene7_step6(animate) {
+  // Narration only
+}
+
+function scene7_step7(animate) {
+  // Shade the gap area
+  var g = addGroup();
+  var chartX = 130, chartY = 80, chartW = 680, chartH = 380;
+  // Approximate shaded region between the two lines
+  drawPath(g,
+    'M ' + (chartX + 0.6 * chartW) + ' ' + (chartY + 0.25 * chartH) +
+    ' L ' + (chartX + 0.8 * chartW) + ' ' + (chartY + 0.12 * chartH) +
+    ' L ' + (chartX + chartW) + ' ' + (chartY + 0.05 * chartH) +
+    ' L ' + (chartX + chartW) + ' ' + (chartY + 0.38 * chartH) +
+    ' L ' + (chartX + 0.8 * chartW) + ' ' + (chartY + 0.42 * chartH) +
+    ' L ' + (chartX + 0.6 * chartW) + ' ' + (chartY + 0.5 * chartH) +
+    ' Z',
+    { fill: ACCENT2, opacity: 0.08 }
+  );
+  show(g, animate, 100);
+}
+
+function scene7_step8(animate) {
+  // Narration only
+}
+
+// =====================================================
+// SCENE 8: THE BIG QUESTIONS
+// =====================================================
+function scene8_step0(animate) {
+  clearSVG();
+  drawGridDots(layer());
+  var g = addGroup();
+  drawText(g, 450, 40, 'The Big Questions', {
+    fill: TEXT_PRIMARY, fontSize: 24, fontWeight: 700, anchor: 'middle'
+  });
+  show(g, animate, 0);
+}
+
+function scene8_step1(animate) {
+  var g = addGroup();
+  drawCard(g, 80, 80, 340, 100, { fill: BG_CARD, stroke: BORDER, headerColor: PRIMARY, filter: 'shadow-md' });
+  drawText(g, 250, 120, 'Who decides what\'s', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 250, 145, '"too dangerous" for the public?', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene8_step2(animate) {
+  // Narration only
+}
+
+function scene8_step3(animate) {
+  var g = addGroup();
+  drawCard(g, 480, 80, 340, 100, { fill: BG_CARD, stroke: BORDER, headerColor: ACCENT1, filter: 'shadow-md' });
+  drawText(g, 650, 120, 'Should governments', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 650, 145, 'regulate who gets access?', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene8_step4(animate) {
+  // Narration only
+}
+
+function scene8_step5(animate) {
+  var g = addGroup();
+  drawCard(g, 80, 220, 340, 100, { fill: BG_CARD, stroke: BORDER, headerColor: SECONDARY, filter: 'shadow-md' });
+  drawText(g, 250, 260, 'Does withholding models', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 250, 285, 'actually make us safer?', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene8_step6(animate) {
+  var g = addGroup();
+  drawCard(g, 480, 220, 340, 100, { fill: BG_CARD, stroke: BORDER, headerColor: ACCENT2, filter: 'shadow-md' });
+  drawText(g, 650, 260, 'What happens when', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  drawText(g, 650, 285, 'only elites have the best AI?', { fill: TEXT_PRIMARY, fontSize: 16, fontWeight: 600, anchor: 'middle' });
+  show(g, animate, 100);
+}
+
+function scene8_step7(animate) {
+  // Narration only
+}
+
+function scene8_step8(animate) {
+  // Final thought
+  var g = addGroup();
+  var grad = addGradient(ACCENT2, PRIMARY, 'horizontal');
+  drawRect(g, 150, 370, 600, 80, { rx: 16, fill: grad, filter: 'shadow-lg', opacity: 0.15 });
+  drawText(g, 450, 400, 'The most powerful AI is no longer for everyone.', {
+    fill: TEXT_PRIMARY, fontSize: 18, fontWeight: 600, anchor: 'middle'
+  });
+  drawText(g, 450, 428, 'And that changes everything.', {
+    fill: ACCENT2, fontSize: 16, fontWeight: 500, anchor: 'middle'
+  });
+  show(g, animate, 200);
+}
+
+function scene8_step9(animate) {
+  // Narration only - closing
+}
+
+// -- Scene Definitions ----------------------------------
+var scenes = [
+  {
+    narration: [
+      'Something happened this week that I think deserves a lot more attention than it\'s getting.',
+      'For the first time, one of the big AI companies just told us: we built something too powerful to let you use it.',
+      'This is the story of how we got here, what it means, and why you should care.',
+      'When AI\'s best models are too dangerous for you... but not for the people who already have the most power.',
+      'Let\'s break it down.'
+    ],
+    steps: [scene1_step0, scene1_step1, scene1_step2, scene1_step3, scene1_step4]
+  },
+  {
+    narration: [
+      'This isn\'t the first time a company said their AI was too dangerous. Back in 2019, OpenAI made a big deal about withholding GPT-2.',
+      'They said a text generator with one and a half billion parameters was too risky to release. It could write fake news, they said. The internet laughed.',
+      'By 2023, the open-source community had blown the doors wide open. LLaMA, Mistral, Stable Diffusion. Anyone could run powerful models on their own hardware.',
+      'It felt like AI was democratizing. Like the future would be open.',
+      'But then the frontier models started getting really, really good. Companies started closing up shop. Training costs ballooned into the hundreds of millions.',
+      'The open-source crowd was still innovating, but the gap between what they had and what the big labs had was widening.',
+      'Then, just days ago, Anthropic announced Claude Mythos. And this time, the "too dangerous" label isn\'t a marketing stunt.',
+      'This is a model that can autonomously find and exploit vulnerabilities in the software that runs the world. This is a fundamentally different kind of powerful.',
+      'So here we are. From "text generators are scary" to "this thing can break into any server on Earth." Seven years.',
+      'And the trend is clear: the more capable AI gets, the fewer people get to use it.'
+    ],
+    steps: [scene2_step0, scene2_step1, scene2_step2, scene2_step3, scene2_step4, scene2_step5, scene2_step6, scene2_step7, scene2_step8, scene2_step9]
+  },
+  {
+    narration: [
+      'So what can Mythos actually do? Let me walk you through some of what Anthropic has publicly disclosed, because it\'s genuinely wild.',
+      'It found vulnerabilities in the Linux kernel, the software running most of the world\'s servers, and autonomously chained them together into a full system takeover.',
+      'That means it didn\'t just find a bug. It figured out how to weaponize it, step by step, without a human guiding it.',
+      'It wrote a browser exploit that chained together four separate vulnerabilities, escaping both the renderer sandbox and the OS sandbox. That\'s the kind of thing that used to take elite hacking teams weeks.',
+      'Mythos did it autonomously. No human pointed it at a specific vulnerability. It found the path on its own.',
+      'It discovered a 27-year-old vulnerability in OpenBSD. Twenty-seven years. One of the most security-audited operating systems in the world, and this AI found something that thousands of human experts had missed.',
+      'Let that sink in. Decades of human code review. Missed it. Mythos found it.',
+      'And then there\'s FreeBSD. Mythos found a remote code execution vulnerability in the NFS server that gives unauthenticated root access. It even wrote a 20-gadget ROP chain split across multiple packets.',
+      'If you\'re not a security person, just know: that is extremely sophisticated. That\'s nation-state-level offensive capability.',
+      'Anthropic says Mythos has found thousands of zero-day vulnerabilities across every major operating system and browser. Thousands.',
+      'And this is just what they\'ve told us about.'
+    ],
+    steps: [scene3_step0, scene3_step1, scene3_step2, scene3_step3, scene3_step4, scene3_step5, scene3_step6, scene3_step7, scene3_step8, scene3_step9, scene3_step10]
+  },
+  {
+    narration: [
+      'So who gets to use this thing? Anthropic launched something called Project Glasswing, a handpicked alliance of twelve organizations.',
+      'On one side, you\'ve got the tech giants: Apple, Google, Microsoft, AWS, and NVIDIA. The companies that run the infrastructure the world depends on.',
+      'Their argument for access is straightforward: if Mythos can find vulnerabilities in our systems, we need it to find them before the bad guys do.',
+      'Then there are the cybersecurity firms: CrowdStrike, Palo Alto Networks, Cisco, and Broadcom. The companies paid to defend everyone else.',
+      'If anyone should have this tool, it\'s probably them. But it\'s worth noting: these are all for-profit companies, not public institutions.',
+      'Rounding it out: JPMorganChase for finance, the Linux Foundation for open-source, and Anthropic itself. Twelve partners total.',
+      'Anthropic committed a hundred million dollars in usage credits and four million to open-source security. That sounds generous.',
+      'But let\'s be real about what\'s happening here. The most powerful AI security tool ever created is being distributed to a dozen of the most powerful organizations on Earth.',
+      'And everyone else, every small business, every university, every independent security researcher, every government that\'s not on the list? They\'re on the outside looking in.'
+    ],
+    steps: [scene4_step0, scene4_step1, scene4_step2, scene4_step3, scene4_step4, scene4_step5, scene4_step6, scene4_step7, scene4_step8]
+  },
+  {
+    narration: [
+      'Let\'s look at what this two-tier system actually looks like in practice.',
+      'If you\'re in the inner circle, you get a zero-day discovery engine. AI that hunts for vulnerabilities you didn\'t even know existed.',
+      'You get autonomous exploit development. The AI doesn\'t just find the bug, it writes the proof of concept to show how it could be used.',
+      'You get critical infrastructure defense. Your cloud services, your operating systems, your browsers, all being stress-tested by superhuman AI.',
+      'And you get proactive patching. Fix the holes before anyone even knows they\'re there. That\'s an enormous competitive and security advantage.',
+      'Now let\'s look at the other column. If you\'re part of "the public," you get general chatbots, basic code help, content generation, and Q&A.',
+      'Don\'t get me wrong, those are useful tools. But they\'re a completely different category.',
+      'One side is playing offense and defense at the highest level. The other side is asking ChatGPT to help write emails.',
+      'The inner circle gets the sword and the shield. The public gets a helpful assistant.',
+      'Same companies building both sides. Same underlying technology. Radically different access.',
+      'And here\'s the thing that should make you uncomfortable: the organizations that already have the most resources, the most engineers, the most money, are the ones getting the most powerful tools.'
+    ],
+    steps: [scene5_step0, scene5_step1, scene5_step2, scene5_step3, scene5_step4, scene5_step5, scene5_step6, scene5_step7, scene5_step8, scene5_step9, scene5_step10]
+  },
+  {
+    narration: [
+      'And this is where it gets really interesting. Because restricted access doesn\'t just create a gap. It creates a self-reinforcing cycle.',
+      'A powerful organization gets Mythos access. That\'s step one. They\'re already big enough to be on the list.',
+      'They use it to find zero-days and patch their own systems. Now they\'re more secure than everyone else. Their customers are safer, their products are more reliable.',
+      'That security advantage translates to trust, market share, and competitive advantage.',
+      'That makes them more secure, more profitable, and more powerful. Which means when the next even more capable model comes out, they\'re first in line again.',
+      'Meanwhile, they get an even more capable model next time, because they\'ve proven they can handle it responsibly. The loop closes.',
+      'And the arrow goes right back to the beginning. More power begets more access begets more power.',
+      'And meanwhile, if you\'re a small company, a startup, an independent researcher? You\'re still using the public models. Still vulnerable to the same exploits that Mythos already found.',
+      'The ones that the inner circle already patched for themselves. You just don\'t know about them yet.',
+      'This is the dynamic that should concern everyone. Not just security people. Anyone who cares about how power gets distributed in a society shaped by AI.'
+    ],
+    steps: [scene6_step0, scene6_step1, scene6_step2, scene6_step3, scene6_step4, scene6_step5, scene6_step6, scene6_step7, scene6_step8, scene6_step9]
+  },
+  {
+    narration: [
+      'Let me paint you a picture of where this is heading.',
+      'Up until recently, the public and elite access lines were close together. Everyone was more or less using the same generation of models.',
+      'But you can see the divergence starting. The public still gets capable models, but the frontier stuff is pulling away fast.',
+      'The elite line shoots up. Access to Mythos, access to whatever OpenAI is building behind closed doors, access to tools we don\'t even know about yet.',
+      'And the public line? It levels off. Still improving, but nowhere near the same rate.',
+      'This gap right here, this is the new digital divide. Not between people who have internet and people who don\'t. Between people who have the best AI and people who don\'t.',
+      'And if the trend continues, it gets worse. Every generation of models, the elite access pulls further ahead.',
+      'By the time something gets released to the public, the inner circle has already moved on to the next thing. Always one or two generations ahead.',
+      'We used to worry about the AI divide being about cost. Turns out, it\'s about permission.'
+    ],
+    steps: [scene7_step0, scene7_step1, scene7_step2, scene7_step3, scene7_step4, scene7_step5, scene7_step6, scene7_step7, scene7_step8]
+  },
+  {
+    narration: [
+      'So where does that leave us? I think there are some big, uncomfortable questions we need to start asking.',
+      'First: who decides what\'s too dangerous? Right now, it\'s the companies themselves. Anthropic made this call unilaterally. Should a private company have that kind of gatekeeping power?',
+      'There\'s a reasonable argument both ways. They built it, they understand it best. But they also have financial incentives to control access.',
+      'Should governments step in? Regulate who gets access to frontier AI capabilities? That introduces its own set of problems. Governments aren\'t exactly known for moving fast or understanding technology.',
+      'But leaving it entirely to the market means the market decides who\'s powerful enough to be trusted.',
+      'Here\'s maybe the hardest question: does withholding these models actually make us safer? Mythos found thousands of vulnerabilities. Those bugs existed before Mythos found them. They still exist now, in systems used by billions of people.',
+      'The only difference is, now twelve organizations know about them and can fix them. Everyone else is still exposed. Is that actually safer, or is it just safer for the people at the table?',
+      'And what happens when only elites have the best AI? Not just for security, but for everything. Research, medicine, science, business strategy.',
+      'Look, I understand why Anthropic made this decision. Mythos is genuinely dangerous. Releasing it publicly would be reckless. But let\'s not pretend the alternative is neutral. Concentrated access to the most powerful technology in human history is its own kind of risk.',
+      'The most powerful AI is no longer for everyone. And how we handle that fact is going to define the next decade.'
+    ],
+    steps: [scene8_step0, scene8_step1, scene8_step2, scene8_step3, scene8_step4, scene8_step5, scene8_step6, scene8_step7, scene8_step8, scene8_step9]
+  }
+];
+
+// -- Teleprompter ---------------------------------------
+function updateTeleprompter(sceneIdx, stepIdx) {
+  var scene = scenes[sceneIdx];
+  var text = scene.narration[stepIdx] || '';
+  teleprompterText.classList.add('fading');
+  setTimeout(function() {
+    teleprompterText.textContent = text;
+    teleprompterText.classList.remove('fading');
+  }, 150);
+}
+
+// -- Navigation -----------------------------------------
+function updateUI() {
+  var dots = document.querySelectorAll('.dot');
+  for (var i = 0; i < dots.length; i++) {
+    dots[i].classList.remove('active');
+    if (i < currentScene) dots[i].classList.add('visited');
+    else dots[i].classList.remove('visited');
+  }
+  dots[currentScene].classList.add('active');
+  prevBtn.disabled = (currentScene === 0 && currentStep === 0);
+  var lastScene = scenes[totalScenes - 1];
+  nextBtn.disabled = (currentScene === totalScenes - 1 && currentStep === lastScene.steps.length - 1);
+}
+
+function renderUpToStep(sceneIdx, targetStep, animateLast) {
+  var scene = scenes[sceneIdx];
+  clearSVG();
+  for (var s = 0; s <= targetStep; s++) {
+    scene.steps[s](s === targetStep && animateLast);
+  }
+  updateTeleprompter(sceneIdx, targetStep);
+}
+
+function goNext() {
+  if (isTransitioning) return;
+  var scene = scenes[currentScene];
+  if (currentStep < scene.steps.length - 1) {
+    currentStep++;
+    isTransitioning = true;
+    scenes[currentScene].steps[currentStep](true);
+    updateTeleprompter(currentScene, currentStep);
+    updateUI();
+    setTimeout(function() { isTransitioning = false; }, 500);
+  } else if (currentScene < totalScenes - 1) {
+    currentScene++;
+    currentStep = 0;
+    isTransitioning = true;
+    renderUpToStep(currentScene, 0, true);
+    updateUI();
+    setTimeout(function() { isTransitioning = false; }, 500);
+  }
+}
+
+function goPrev() {
+  if (isTransitioning) return;
+  if (currentStep > 0) {
+    currentStep--;
+    isTransitioning = true;
+    renderUpToStep(currentScene, currentStep, false);
+    updateUI();
+    setTimeout(function() { isTransitioning = false; }, 200);
+  } else if (currentScene > 0) {
+    currentScene--;
+    var prevScene = scenes[currentScene];
+    currentStep = prevScene.steps.length - 1;
+    isTransitioning = true;
+    renderUpToStep(currentScene, currentStep, false);
+    updateUI();
+    setTimeout(function() { isTransitioning = false; }, 200);
+  }
+}
+
+prevBtn.addEventListener('click', goPrev);
+nextBtn.addEventListener('click', goNext);
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); goNext(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
+});
+
+var touchStartX = 0;
+document.addEventListener('touchstart', function(e) {
+  touchStartX = e.changedTouches[0].screenX;
+}, { passive: true });
+document.addEventListener('touchend', function(e) {
+  var diff = e.changedTouches[0].screenX - touchStartX;
+  if (Math.abs(diff) > 50) {
+    if (diff < 0) goNext();
+    else goPrev();
+  }
+}, { passive: true });
+
+renderUpToStep(0, 0, true);
+updateUI();
+</script>
+</body>
+</html>
